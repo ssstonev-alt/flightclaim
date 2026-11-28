@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { BookingDetails } from "../lib/booking.mts";
 import type { CircumstanceAssessment } from "../lib/circumstances.mts";
 import type { ClaimApiResponse } from "../lib/claim-api.mts";
@@ -10,6 +10,16 @@ type Booking = Record<keyof BookingDetails, string>;
 type Assessment = Extract<ClaimApiResponse, { stage: "assessment" }>;
 
 const blankBooking: Booking = { departureIata: "", destinationIata: "", departureDate: "", flightNumber: "", airline: "", passengerName: "" };
+const airportLookup = <a href="https://www.iata.org/codes/index" target="_blank" rel="noreferrer"
+  className="font-medium text-sky-800 underline underline-offset-2">Look up an airport code</a>;
+const bookingHelp: Record<keyof Booking, ReactNode> = {
+  departureIata: <>Use the three-letter code for the airport you flew from, such as SOF for Sofia. Look beside From on your booking email or boarding pass. Use the first departure if your connecting flights were booked together. {airportLookup}</>,
+  destinationIata: <>Use the three-letter code for the airport where your booking was scheduled to end, such as ATH for Athens. Look beside To in your booking. For a connection booked together, use the last airport. {airportLookup}</>,
+  departureDate: "Use the original date listed for departure in your booking, even if the flight left on a different day.",
+  flightNumber: "Look for Flight on your booking or boarding pass. Use the airline letters or digits followed by the flight number, such as FB412.",
+  airline: "Look for Operated by on your booking or boarding pass. Use the airline shown there if another airline sold you the ticket.",
+  passengerName: "Enter the passenger’s full name as it appears on the booking. It will be used in the draft letter.",
+};
 const fieldNames: Record<string, string> = {
   departureIata: "departure airport code", destinationIata: "final airport code", departureDate: "flight date",
   flightNumber: "flight number", airline: "operating airline", passengerName: "passenger name", passengerStatus: "reservation type",
@@ -154,8 +164,10 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
   }
 
   function field(name: keyof Booking, label: string, attributes: { type?: string; required?: boolean; pattern?: string; maxLength?: number } = {}) {
-    return <Field label={label}><input className={fieldClass} name={name} value={booking[name]} {...attributes}
-      onChange={(event) => setBooking((previous) => ({ ...previous, [name]: event.target.value }))} /></Field>;
+    return <Field label={label} help={bookingHelp[name]}>
+      {(controlProps) => <input {...controlProps} className={fieldClass} name={name} value={booking[name]} {...attributes}
+        onChange={(event) => setBooking((previous) => ({ ...previous, [name]: event.target.value }))} />}
+    </Field>;
   }
 
   const result = assessment?.result;
@@ -178,8 +190,10 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
             <summary className="cursor-pointer font-medium">Fill from a booking email</summary>
             <div className="mt-3 grid gap-3">
               <p className="text-sm text-slate-600">The excerpt will be sent to the AI provider. Remove booking references, payment details and contact information first.</p>
-              <Field label="Booking excerpt"><textarea className={fieldClass} rows={5} maxLength={12000}
-                value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
+              <Field label="Booking excerpt">
+                {(controlProps) => <textarea {...controlProps} className={fieldClass} rows={5} maxLength={12000}
+                  value={email} onChange={(event) => setEmail(event.target.value)} />}
+              </Field>
               <button type="button" className={`${secondary} justify-self-start`} disabled={!email.trim()}
                 onClick={() => void sendAction({ action: "booking", text: email })}>Extract flight details</button>
             </div>
@@ -201,8 +215,10 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
             <summary className="cursor-pointer font-medium">Get help interpreting the airline’s explanation</summary>
             <div className="mt-3 grid gap-3">
               <p className="text-sm text-slate-600">Share only the reason, without passenger names or booking references. The AI provider will receive the text.</p>
-              <Field label="Airline’s explanation"><textarea className={fieldClass} rows={3} maxLength={2000} value={explanation}
-                onChange={(event) => { setExplanation(event.target.value); setCircumstances(undefined); }} /></Field>
+              <Field label="Airline’s explanation">
+                {(controlProps) => <textarea {...controlProps} className={fieldClass} rows={3} maxLength={2000} value={explanation}
+                  onChange={(event) => { setExplanation(event.target.value); setCircumstances(undefined); }} />}
+              </Field>
               <button type="button" className={`${secondary} justify-self-start`} disabled={!explanation.trim()}
                 onClick={() => void sendAction({ action: "circumstances", text: explanation })}>Review explanation</button>
               {circumstances && <p role="status" className="text-sm text-slate-700">{circumstances.explanation} Classification confidence: {circumstances.confidence}.</p>}
@@ -234,8 +250,10 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
         <summary className="cursor-pointer font-medium">Draft claim letter</summary>
         <div className="mt-3 grid gap-3">
           <p className="text-sm text-slate-600">Review the details and attach any supporting documents before sending the letter to your airline.</p>
-          <Field label="Letter text"><textarea readOnly className={`${fieldClass} min-h-52`} rows={8}
-            value={`Subject: ${letter.subject}\n\n${letter.body}`} /></Field>
+          <Field label="Letter text">
+            {(controlProps) => <textarea {...controlProps} readOnly className={`${fieldClass} min-h-52`} rows={8}
+              value={`Subject: ${letter.subject}\n\n${letter.body}`} />}
+          </Field>
           <button type="button" className={`${secondary} justify-self-start`}
             onClick={() => void navigator.clipboard.writeText(`Subject: ${letter.subject}\n\n${letter.body}`)
               .then(() => setMessage("Letter copied.")).catch(() => setMessage("Select the letter text to copy it."))}>Copy letter</button>
@@ -248,7 +266,9 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
             <summary className="cursor-pointer text-sm font-medium">Follow-up letter</summary>
             <div className="mt-3 grid gap-2">
               <p className="text-sm text-slate-600">Fill in the date and any claim reference before sending.</p>
-              <Field label="Follow-up text"><textarea readOnly className={fieldClass} rows={6} value={letter.followUp} /></Field>
+              <Field label="Follow-up text">
+                {(controlProps) => <textarea {...controlProps} readOnly className={fieldClass} rows={6} value={letter.followUp} />}
+              </Field>
             </div>
           </details>
         </div>
