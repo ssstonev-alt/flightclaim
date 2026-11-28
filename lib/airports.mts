@@ -1,6 +1,8 @@
 type Coordinates = { latitude: number; longitude: number };
 
-export type Airport = Coordinates & { countryCode: string };
+export type Airport = Coordinates & { countryCode: string; name?: string; city?: string; scheduled?: boolean };
+export type AirportSuggestion = { code: string; name: string; city: string; countryCode: string };
+export const maxAirportQueryLength = 100;
 
 // A null entry means more than one airport shares the code in the source data.
 export type AirportIndex = ReadonlyMap<string, Airport | null>;
@@ -24,7 +26,7 @@ function* csvRows(csv: string): Generator<string[]> {
   if (row.length) yield [...row, ""];
 }
 
-export function parseAirportCsv(csv: string): AirportIndex {
+export function parseAirportCsv(csv: string, { includeSearchDetails = false } = {}): AirportIndex {
   const rows = csvRows(csv.replace(/^\uFEFF/, ""));
   const header = rows.next().value ?? [];
   const [iataColumn, countryColumn, latitudeColumn, longitudeColumn] = [
@@ -33,6 +35,8 @@ export function parseAirportCsv(csv: string): AirportIndex {
   if ([iataColumn, countryColumn, latitudeColumn, longitudeColumn].includes(-1)) {
     throw new Error("The airport CSV is missing a required column.");
   }
+  const [nameColumn, cityColumn, scheduledColumn] = ["name", "municipality", "scheduled_service"]
+    .map((column) => header.indexOf(column));
 
   const airports = new Map<string, Airport | null>();
   for (const row of rows) {
@@ -48,10 +52,44 @@ export function parseAirportCsv(csv: string): AirportIndex {
     if (!Number.isFinite(latitude) || Math.abs(latitude) > 90) continue;
     if (!Number.isFinite(longitude) || Math.abs(longitude) > 180) continue;
 
-    airports.set(iata, airports.has(iata) ? null : { countryCode, latitude, longitude });
+    const name = includeSearchDetails ? row[nameColumn]?.trim() : undefined;
+    const details = name ? { name, city: row[cityColumn]?.trim() ?? "", scheduled: row[scheduledColumn] === "yes" } : {};
+    airports.set(iata, airports.has(iata) ? null : { countryCode, latitude, longitude, ...details });
   }
 
   return airports;
+}
+
+function airportSearchText(text: string) {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function airportMatchRank(query: string, words: string[], code: string, city: string, name: string) {
+  if (code === query) return 0;
+  if (city === query || name === query) return 1;
+  if (city.startsWith(query) || name.startsWith(query) || code.startsWith(query)) return 2;
+  const description = `${name} ${city} ${code}`;
+  if (words.every((word) => description.includes(word))) return 3;
+  return Infinity;
+}
+
+export function searchAirports(airports: AirportIndex, text: string): AirportSuggestion[] {
+  const query = airportSearchText(text);
+  if (query.length < 2) return [];
+  const words = query.split(" ");
+  const matches = [];
+
+  for (const [code, airport] of airports) {
+    if (!airport?.name) continue;
+    const city = airport.city ?? "";
+    const rank = airportMatchRank(query, words, code.toLowerCase(), airportSearchText(city), airportSearchText(airport.name));
+    if (rank === Infinity) continue;
+    matches.push({ rank, scheduled: Number(airport.scheduled ?? false),
+      airport: { code, name: airport.name, city, countryCode: airport.countryCode } });
+  }
+
+  return matches.sort((a, b) => a.rank - b.rank || b.scheduled - a.scheduled || a.airport.code.localeCompare(b.airport.code))
+    .slice(0, 7).map((match) => match.airport);
 }
 
 export function calculateGreatCircleDistance(from: Coordinates, to: Coordinates): number {

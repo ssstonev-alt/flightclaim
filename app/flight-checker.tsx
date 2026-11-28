@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { BookingDetails } from "../lib/booking.mts";
+import { bookingFields, extractBookingLocally, maxBookingLength, type BookingDetails, type BookingExtraction } from "../lib/booking.mts";
 import type { CircumstanceAssessment } from "../lib/circumstances.mts";
 import type { ClaimApiResponse } from "../lib/claim-api.mts";
+import { AirportField } from "./airport-field";
 import { DisruptionFields, Field, fieldClass, readAnswers } from "./disruption-fields";
 
 type Booking = Record<keyof BookingDetails, string>;
@@ -13,15 +14,15 @@ const blankBooking: Booking = { departureIata: "", destinationIata: "", departur
 const airportLookup = <a href="https://www.iata.org/codes/index" target="_blank" rel="noreferrer"
   className="font-medium text-sky-800 underline underline-offset-2">Look up an airport code</a>;
 const bookingHelp: Record<keyof Booking, ReactNode> = {
-  departureIata: <>Use the three-letter code for the airport you flew from, such as SOF for Sofia. Look beside From on your booking email or boarding pass. Use the first departure if your connecting flights were booked together. {airportLookup}</>,
-  destinationIata: <>Use the three-letter code for the airport where your booking was scheduled to end, such as ATH for Athens. Look beside To in your booking. For a connection booked together, use the last airport. {airportLookup}</>,
+  departureIata: <>Search for the city or airport you flew from, or enter its three-letter code, such as SOF for Sofia. You can find the code beside From on your booking or boarding pass. Use the first departure for a connection booked together. {airportLookup}</>,
+  destinationIata: <>Search for the city or airport where the journey was scheduled to end, or enter its three-letter code, such as ATH for Athens. Look beside To on your booking. For a connection booked together, use the last airport. {airportLookup}</>,
   departureDate: "Use the original date listed for departure in your booking, even if the flight left on a different day.",
   flightNumber: "Look for Flight on your booking or boarding pass. Use the airline letters or digits followed by the flight number, such as FB412.",
   airline: "Look for Operated by on your booking or boarding pass. Use the airline shown there if another airline sold you the ticket.",
   passengerName: "Enter the passenger’s full name as it appears on the booking. It will be used in the draft letter.",
 };
 const fieldNames: Record<string, string> = {
-  departureIata: "departure airport code", destinationIata: "final airport code", departureDate: "flight date",
+  departureIata: "departure airport", destinationIata: "final airport", departureDate: "flight date",
   flightNumber: "flight number", airline: "operating airline", passengerName: "passenger name", passengerStatus: "reservation type",
   checkIn: "check-in status", operatingCarrier: "where the airline is licensed", equivalentThirdCountryPackage: "previous compensation and assistance",
   noticeMinutes: "advance notice in minutes", rerouting: "whether an alternative was offered", airlineDefense: "what the airline has shown about the cause",
@@ -90,6 +91,28 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
     setStep(next);
   }
 
+  function applyBookingDetails({ details, missingFields, needsSelection }: BookingExtraction, keepManualFields = false) {
+    if (needsSelection) {
+      setMessage("Enter the details for one journey and one passenger below, or paste a shorter excerpt.");
+      return;
+    }
+    if (missingFields.length === bookingFields.length) {
+      setMessage("We couldn’t find flight details in this excerpt. You can enter them below.");
+      return;
+    }
+    setBooking((previous) => {
+      const updated = { ...(keepManualFields ? previous : blankBooking) };
+      for (const field of bookingFields) {
+        const extracted = details[field];
+        if (extracted !== null) updated[field] = extracted;
+      }
+      return updated;
+    });
+    setEmail("");
+    setMessage(missingFields.length ? `Review the filled details and enter or confirm the ${labels(missingFields)} below.`
+      : "Review the extracted details before continuing.");
+  }
+
   async function sendAction(body: object) {
     setBusy(true);
     setMessage("");
@@ -100,25 +123,10 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
         return;
       }
       if (response.stage === "booking") {
-        const { details, missingFields, needsSelection } = response.result;
-        if (needsSelection) {
-          setMessage("Enter the details for one journey and one passenger below.");
-          return;
-        }
-        setBooking({
-          departureIata: details.departureIata ?? "",
-          destinationIata: details.destinationIata ?? "",
-          departureDate: details.departureDate ?? "",
-          flightNumber: details.flightNumber ?? "",
-          airline: details.airline ?? "",
-          passengerName: details.passengerName ?? "",
-        });
-        setEmail("");
-        setMessage(missingFields.length ? `Please fill in or confirm the ${labels(missingFields)} below.`
-          : "Review the extracted details before continuing.");
+        applyBookingDetails(response.result);
       } else if (response.stage === "circumstances") {
         setCircumstances(response.result);
-      } else {
+      } else if (response.stage === "assessment") {
         setAssessment(response);
         goTo(3);
       }
@@ -163,7 +171,7 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
     goTo(2);
   }
 
-  function field(name: keyof Booking, label: string, attributes: { type?: string; required?: boolean; pattern?: string; maxLength?: number } = {}) {
+  function field(name: keyof Booking, label: string, attributes: { type?: string; required?: boolean; maxLength?: number } = {}) {
     return <Field label={label} help={bookingHelp[name]}>
       {(controlProps) => <input {...controlProps} className={fieldClass} name={name} value={booking[name]} {...attributes}
         onChange={(event) => setBooking((previous) => ({ ...previous, [name]: event.target.value }))} />}
@@ -186,22 +194,29 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
     {step < 3 && <form onSubmit={submit}>
       <fieldset disabled={busy} className="grid gap-5">
         {step === 1 && <>
-          {aiAvailable && <details className="rounded-lg border border-slate-200 px-4 py-3">
+          <details className="rounded-lg border border-slate-200 px-4 py-3">
             <summary className="cursor-pointer font-medium">Fill from a booking email</summary>
             <div className="mt-3 grid gap-3">
-              <p className="text-sm text-slate-600">The excerpt will be sent to the AI provider. Remove booking references, payment details and contact information first.</p>
+              <p className="text-sm text-slate-600">Paste the section for one journey and one passenger. FlightClaim looks for common flight details in your browser. Review the details before continuing.</p>
               <Field label="Booking excerpt">
-                {(controlProps) => <textarea {...controlProps} className={fieldClass} rows={5} maxLength={12000}
+                {(controlProps) => <textarea {...controlProps} className={fieldClass} rows={5} maxLength={maxBookingLength}
                   value={email} onChange={(event) => setEmail(event.target.value)} />}
               </Field>
               <button type="button" className={`${secondary} justify-self-start`} disabled={!email.trim()}
-                onClick={() => void sendAction({ action: "booking", text: email })}>Extract flight details</button>
+                onClick={() => applyBookingDetails(extractBookingLocally(email), true)}>Fill flight details</button>
+              {aiAvailable && <div className="grid gap-2 border-t border-slate-200 pt-3">
+                <p className="text-sm text-slate-600">The AI option sends the excerpt to the AI provider. Remove booking references, payment details, and contact information before using it.</p>
+                <button type="button" className={`${secondary} justify-self-start`} disabled={!email.trim()}
+                  onClick={() => void sendAction({ action: "booking", text: email })}>Extract with AI</button>
+              </div>}
             </div>
-          </details>}
+          </details>
           <p className="text-sm text-slate-600">For a connection booked together, enter the first departure and your final destination.</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            {field("departureIata", "Departure airport code", { required: true, pattern: "[A-Za-z]{3}", maxLength: 3 })}
-            {field("destinationIata", "Final airport code", { required: true, pattern: "[A-Za-z]{3}", maxLength: 3 })}
+            <AirportField name="departureIata" label="Departure airport" value={booking.departureIata} help={bookingHelp.departureIata}
+              onChange={(departureIata) => setBooking((previous) => ({ ...previous, departureIata }))} />
+            <AirportField name="destinationIata" label="Final airport" value={booking.destinationIata} help={bookingHelp.destinationIata}
+              onChange={(destinationIata) => setBooking((previous) => ({ ...previous, destinationIata }))} />
             {field("departureDate", "Scheduled departure date", { type: "date", required: true })}
             {field("flightNumber", "Flight number (for the letter)", { maxLength: 12 })}
             {field("airline", "Operating airline (for the letter)", { maxLength: 100 })}

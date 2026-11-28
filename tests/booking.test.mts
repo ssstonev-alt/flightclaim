@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseBookingEmail } from "../lib/booking.mts";
+import { extractBookingLocally, parseBookingEmail } from "../lib/booking.mts";
 import { gatewayGenerator } from "../lib/model.mts";
 
 const bookings = [
@@ -67,4 +67,36 @@ test("rejects malformed extraction and a truncated Gateway result", async () => 
   const generate = gatewayGenerator({ apiKey: "synthetic-test-token", model: "test/model" }, async () =>
     Response.json({ choices: [{ finish_reason: "length", message: { content: "{}" } }] }));
   await assert.rejects(parseBookingEmail("SOF to ATH", generate), /complete result/);
+});
+
+test("fills explicit booking details locally and prefers the operating carrier", () => {
+  const result = extractBookingLocally([
+    "Passenger: Dana Sample", "Airline: Marketing Example", "Operated by Demo Airways.",
+    "Flight:EA412", "From: Sofia (SOF)", "To: Athens (ATH)",
+    "Scheduled departure: 10 Oct 2026, 14:20", "Arrival: 11 Oct 2026, 00:15",
+  ].join("\n"));
+  assert.deepEqual(result, {
+    details: { departureIata: "SOF", destinationIata: "ATH", departureDate: "2026-10-10",
+      flightNumber: "EA412", airline: "Demo Airways", passengerName: "Dana Sample" },
+    missingFields: [], needsSelection: false,
+  });
+});
+
+test("reads a compact itinerary and leaves unclear details for the passenger", () => {
+  const compact = extractBookingLocally("CDG-JFK 10:30 | 3 Nov 2026 | EJ 081\nBooking reference: ZZ1234");
+  assert.deepEqual(compact.details, { departureIata: "CDG", destinationIata: "JFK", departureDate: "2026-11-03",
+    flightNumber: "EJ081", airline: null, passengerName: null });
+  assert.deepEqual(compact.missingFields, ["airline", "passengerName"]);
+  const partial = extractBookingLocally("SOF to ATH\nDeparture: 03/11/2026\nBooking reference: AB1234");
+  assert.equal(partial.details.departureDate, null);
+  assert.equal(partial.details.flightNumber, null);
+  assert.equal(partial.needsSelection, false);
+});
+
+test("local autofill does not mix different flights, connections, or passengers", () => {
+  for (const text of ["EA412 SOF to ATH\nEA519 ATH to SOF", "SOF → ATH → CDG", "Passenger: Dana and Sam Sample\nEA412 SOF-ATH"]) {
+    const result = extractBookingLocally(text);
+    assert.equal(result.needsSelection, true);
+    assert.ok(Object.values(result.details).every((entry) => entry === null));
+  }
 });

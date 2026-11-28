@@ -66,6 +66,94 @@ function readField(field: BookingField, value: unknown, source: string): string 
   }
 }
 
+function bookingExtraction(
+  input: string,
+  values: Partial<Record<BookingField, unknown>>,
+  needsSelection: boolean,
+): BookingExtraction {
+  const source = normalizeSpace(input);
+  const [departureIata, destinationIata, departureDate, flightNumber, airline, passengerName] = bookingFields
+    .map((field) => needsSelection ? null : readField(field, values[field], source));
+  const details = { departureIata, destinationIata, departureDate, flightNumber, airline, passengerName };
+  if (departureIata && departureIata === destinationIata) {
+    details.departureIata = null;
+    details.destinationIata = null;
+  }
+  return { details, missingFields: bookingFields.filter((field) => details[field] === null), needsSelection };
+}
+
+const airportPair = /(?=\b([A-Z]{3})(?:[ \t]*(?:→|->|[-–—])[ \t]*|[ \t]+[Tt][Oo][ \t]+)([A-Z]{3})\b)/gu;
+const flightToken = /\b(?:[A-Z][A-Z0-9]|[0-9][A-Z]|[A-Z]{3})[ \t]?\d{1,4}[A-Z]?\b/g;
+const monthPattern = months.map((month) => `${month}|${month.slice(0, 3)}`).join("|");
+const dateToken = new RegExp(`\\b(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[ -]+(?:${monthPattern})[ ,-]+\\d{4}|(?:${monthPattern})[ ]+\\d{1,2},?[ ]+\\d{4})\\b`, "gi");
+const flightLabel = /^flight(?:\s*(?:number|no\.?))?(?:\s*[:#]\s*|\s+)(.+)$/i;
+
+function labeledValues(lines: string[], label: RegExp) {
+  return lines.flatMap((line) => {
+    const match = label.exec(line);
+    return match ? [match[1].trim()] : [];
+  });
+}
+
+function labeledCodes(values: string[]) {
+  return values.flatMap((value) => {
+    const inParentheses = Array.from(value.matchAll(/\(([A-Z]{3})\)/g), (match) => match[1]);
+    if (inParentheses.length) return inParentheses;
+    const code = /^([A-Z]{3})(?=$|\s*[-–—(]|\s+\d{1,2}:\d{2})/.exec(value)?.[1];
+    return code ? [code] : [];
+  });
+}
+
+function distinctBookings(values: string[], key: (value: string) => string | null) {
+  const matches = new Map<string, string>();
+  for (const value of values) {
+    const normalized = key(value);
+    if (normalized && !matches.has(normalized)) matches.set(normalized, value);
+  }
+  return [...matches.values()];
+}
+
+export function extractBookingLocally(email: string): BookingExtraction {
+  const input = email.trim();
+  if (!input || input.length > maxBookingLength) return bookingExtraction("", {}, false);
+
+  const lines = input.split(/\r\n|\r|\n/).map((line) => line.trim()).filter(Boolean);
+  const routeLines = lines.map((line) => ({ line, routes: [...line.matchAll(airportPair)] }))
+    .filter(({ routes }) => routes.length > 0);
+  const addedRoutes = routeLines.flatMap(({ routes }) => routes).filter((match) => match[1] !== match[2]);
+  const departures = new Set([...labeledCodes(labeledValues(lines, /^(?:from|origin|depart(?:ure)?(?: airport)?)\s*:\s*(.+)$/i)),
+    ...addedRoutes.map((match) => match[1])]);
+  const destinations = new Set([...labeledCodes(labeledValues(lines, /^(?:to|destination|arrival(?: airport)?)\s*:\s*(.+)$/i)),
+    ...addedRoutes.map((match) => match[2])]);
+
+  const flightLines = labeledValues(lines, flightLabel);
+  const flightCandidates = [...flightLines, ...routeLines.map(({ line }) => line), ...lines.filter((line) => line.match(flightToken)?.[0] === line)];
+  const flightNumbers = distinctBookings(flightCandidates.flatMap((line) =>
+    line.replace(dateToken, "").replace(/\b\d{1,2}:\d{2}(?:\s*[AP]M)?\b/gi, "").match(flightToken) ?? []),
+    (flight) => flight.replace(/\s/g, "").toUpperCase());
+
+  const dateLines = labeledValues(lines, /^(?:scheduled\s+)?(?:departure date|flight date|departure|depart|date)\s*:\s*(.+)$/i);
+  const explicitDepartureDates = distinctBookings(dateLines.flatMap((line) => line.match(dateToken) ?? []), extractDate);
+  const fallbackDates = [...routeLines.map(({ line }) => line), ...flightLines, ...lines.filter((line) => extractDate(line))];
+  const dates = explicitDepartureDates.length ? explicitDepartureDates
+    : distinctBookings(fallbackDates.flatMap((line) => line.match(dateToken) ?? []), extractDate);
+
+  const people = distinctBookings(labeledValues(lines, /^(?:passenger(?: name)?|travell?er(?: name)?)\s*:\s*(.+)$/i),
+    (name) => normalizeSpace(name).toLowerCase());
+  const airlineLabels = labeledValues(lines, /^(?:operating airline|airline)\s*:\s*(.+)$/i);
+  const operators = Array.from(input.matchAll(/(?:^|[.\n]\s*)\s*operated by[: \t]+([^\r\n|]+?)\s*$/gim),
+    (match) => match[1].trim().replace(/\.$/, ""));
+  const airlines = distinctBookings(operators.length ? operators : airlineLabels, (name) => normalizeSpace(name).toLowerCase());
+
+  const needsSelection = departures.size > 1 || destinations.size > 1 || flightNumbers.length > 1 || dates.length > 1
+    || airlines.length > 1 || people.length > 1 || /[,;|]|\s(?:and|\/)\s/i.test(people[0] ?? "");
+  return bookingExtraction(input, {
+    departureIata: departures.values().next().value,
+    destinationIata: destinations.values().next().value,
+    departureDate: dates[0], flightNumber: flightNumbers[0], airline: airlines[0], passengerName: people[0],
+  }, needsSelection);
+}
+
 export async function parseBookingEmail(email: string, generate: GenerateStructured): Promise<BookingExtraction> {
   const input = email.trim();
   if (!input || input.length > maxBookingLength) throw new RangeError("Invalid booking text length.");
@@ -81,14 +169,5 @@ export async function parseBookingEmail(email: string, generate: GenerateStructu
     throw new Error("The model returned an invalid booking result.");
   }
 
-  const source = normalizeSpace(input);
-  const [departureIata, destinationIata, departureDate, flightNumber, airline, passengerName] = bookingFields
-    .map((field) => raw.needsSelection ? null : readField(field, raw[field], source));
-  const details = { departureIata, destinationIata, departureDate, flightNumber, airline, passengerName };
-  if (departureIata && departureIata === destinationIata) {
-    details.departureIata = null;
-    details.destinationIata = null;
-  }
-  return { details, missingFields: bookingFields.filter((field) => details[field] === null),
-    needsSelection: raw.needsSelection };
+  return bookingExtraction(input, raw, raw.needsSelection);
 }
