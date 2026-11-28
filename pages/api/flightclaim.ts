@@ -8,7 +8,7 @@ import { configuredGenerator } from "../../lib/model.mts";
 let airports: AirportIndex | undefined;
 
 function getAirports() {
-  airports ??= parseAirportCsv(readFileSync(join(process.cwd(), "data", "airports.csv"), "utf8"));
+  airports ??= parseAirportCsv(readFileSync(join(process.cwd(), "data", "airports.csv"), "utf8"), { includeSearchDetails: true });
   return airports;
 }
 

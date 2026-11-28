@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { parseAirportCsv } from "../lib/airports.mts";
 import { handleClaimRequest } from "../lib/claim-api.mts";
 
-const airports = parseAirportCsv(readFileSync(new URL("../data/airports.csv", import.meta.url), "utf8"));
+const airports = parseAirportCsv(readFileSync(new URL("../data/airports.csv", import.meta.url), "utf8"), { includeSearchDetails: true });
 const contact = { passengerName: "Alex Example", airline: "Example Air", flightNumber: "EA412" };
 
 const claim = {
@@ -53,4 +53,19 @@ test("keeps the manual flow available without a model and rejects malformed clai
   });
   assert.equal(failure.status, 502);
   assert.doesNotMatch(JSON.stringify(failure), /internal provider details/);
+});
+
+test("searches the included airports by city, name, or code without an AI service", async () => {
+  const services = { airports: () => airports };
+  for (const [query, expected] of [["sofia", "SOF"], ["ath", "ATH"], ["malaga", "AGP"], ["heathrow", "LHR"]]) {
+    const result = await handleClaimRequest({ action: "search_airports", query }, services);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.stage, "airport_search");
+    assert.equal(result.body.airports[0]?.code, expected);
+    assert.ok(result.body.airports[0]?.name);
+    assert.ok(result.body.airports.length <= 7);
+  }
+  const noMatch = await handleClaimRequest({ action: "search_airports", query: "zz-no-such-city-zz" }, services);
+  assert.deepEqual(noMatch.body, { stage: "airport_search", airports: [] });
+  assert.equal((await handleClaimRequest({ action: "search_airports", query: "a".repeat(101) }, services)).status, 400);
 });

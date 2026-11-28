@@ -1,4 +1,4 @@
-import type { AirportIndex } from "./airports.mts";
+import { maxAirportQueryLength, searchAirports, type AirportIndex, type AirportSuggestion } from "./airports.mts";
 import { maxBookingLength, parseBookingEmail, type BookingExtraction } from "./booking.mts";
 import { assessCircumstances, maxExplanationLength, type CircumstanceAssessment } from "./circumstances.mts";
 import { createClaimLetter, type ClaimLetter } from "./claim-letter.mts";
@@ -6,6 +6,7 @@ import { assessEligibility, type EligibilityResult, type FlightClaim } from "./e
 import { isRecord, type GenerateStructured } from "./model.mts";
 
 export type ClaimApiResponse =
+  | { stage: "airport_search"; airports: AirportSuggestion[] }
   | { stage: "booking"; result: BookingExtraction }
   | { stage: "circumstances"; result: CircumstanceAssessment }
   | { stage: "assessment"; result: EligibilityResult; letter?: ClaimLetter; missingLetterFields?: string[] }
@@ -101,6 +102,11 @@ function fail(status: number, message: string): Result {
 export async function handleClaimRequest(input: unknown, services: Services): Promise<Result> {
   if (!isRecord(input)) return fail(400, "Submit the flight details and try again.");
   try {
+    if (input.action === "search_airports") {
+      const query = stringField(input, "query", maxAirportQueryLength);
+      if (!query) throw new InvalidInput();
+      return { status: 200, body: { stage: "airport_search", airports: searchAirports(services.airports(), query) } };
+    }
     if (input.action === "booking" || input.action === "circumstances") {
       const booking = input.action === "booking";
       const text = stringField(input, "text", booking ? maxBookingLength : maxExplanationLength);
