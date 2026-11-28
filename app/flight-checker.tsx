@@ -193,6 +193,7 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
             {field("airline", "Operating airline (for the letter)", { maxLength: 100 })}
             {field("passengerName", "Passenger name (for the letter)", { maxLength: 100 })}
           </div>
+          <p className="text-sm text-slate-600">For older flights, check the court filing deadline that applies to your case. Deadlines vary by country.</p>
         </>}
         {step === 2 && <>
           <DisruptionFields values={answers} setValue={(name, value) => setAnswers((current) => ({ ...current, [name]: value }))} />
@@ -232,6 +233,7 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
       {letter && <details className="rounded-lg border border-slate-200 px-4 py-3">
         <summary className="cursor-pointer font-medium">Draft claim letter</summary>
         <div className="mt-3 grid gap-3">
+          <p className="text-sm text-slate-600">Review the details and attach any supporting documents before sending the letter to your airline.</p>
           <Field label="Letter text"><textarea readOnly className={`${fieldClass} min-h-52`} rows={8}
             value={`Subject: ${letter.subject}\n\n${letter.body}`} /></Field>
           <button type="button" className={`${secondary} justify-self-start`}
