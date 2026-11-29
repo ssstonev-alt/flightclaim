@@ -9,7 +9,7 @@ export type ClaimApiResponse =
   | { stage: "airport_search"; airports: AirportSuggestion[] }
   | { stage: "booking"; result: BookingExtraction }
   | { stage: "circumstances"; result: CircumstanceAssessment }
-  | { stage: "assessment"; result: EligibilityResult; letter?: ClaimLetter; missingLetterFields?: string[] }
+  | { stage: "assessment"; result: EligibilityResult; claim?: FlightClaim; letter?: ClaimLetter; missingLetterFields?: string[] }
   | { stage: "error"; message: string };
 
 type Services = { generate?: GenerateStructured; airports: () => AirportIndex };
@@ -121,8 +121,9 @@ export async function handleClaimRequest(input: unknown, services: Services): Pr
     if (input.action === "assess") {
       const claim = readClaim(input.claim);
       const contact = input.contact;
-      if (!isRecord(contact)) throw new InvalidInput();
+      if (contact !== undefined && !isRecord(contact)) throw new InvalidInput();
       const result = assessEligibility(claim, services.airports());
+      if (contact === undefined) return { status: 200, body: { stage: "assessment", result, claim } };
       const draft = createClaimLetter(claim, result, {
         passengerName: stringField(contact, "passengerName", 100),
         flightNumber: stringField(contact, "flightNumber", 12),

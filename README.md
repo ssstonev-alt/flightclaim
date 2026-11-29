@@ -23,6 +23,13 @@ npm run build
 
 Test changes on a development preview before merging to `main`. Use **Try a sample** to check the estimate and letter. For changes to the booking form, test airport search, autofill and editing the populated fields.
 
+## Data in the free flow
+
+- **Fill flight details** reads the pasted excerpt in the browser tab.
+- Airport search sends the text typed into the airport field. The compensation check sends the route, departure date and answers about the disruption and booking status.
+- The browser makes the draft letter from the result and the passenger name, operating airline and flight number. **Check another flight** clears the previous form and result.
+- Optional AI assistance has a separate action and sends the submitted excerpt or explanation to the configured provider when enabled.
+
 ## Launch checklist
 
 - [x] Publish the [personal demo](https://flightclaim-seven.vercel.app/) and confirm the form, airport search and sample letter work while signed out.
