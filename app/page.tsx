@@ -14,7 +14,8 @@ export default function Home() {
         <h1 className="mb-2 text-4xl font-semibold tracking-tight sm:text-5xl">FlightClaim</h1>
         <p className="max-w-prose text-base text-slate-700 sm:text-lg">Check whether a past flight disruption may qualify for compensation under EU passenger rights rules. If it may qualify, get a draft letter you can send to your airline.</p>
       </header>
-      <FlightChecker aiAvailable={process.env.FLIGHTCLAIM_ENABLE_AI === "true"} />
+      <FlightChecker aiAvailable={process.env.FLIGHTCLAIM_ENABLE_AI === "true"}
+        packagePreview={process.env.VERCEL_ENV === "preview" || process.env.NODE_ENV === "development"} />
       <BaggageGuide />
       <p className="text-sm text-slate-600">FlightClaim estimates compensation from the details you enter. FlightClaim is a document generator and does not provide legal representation.</p>
     </div>

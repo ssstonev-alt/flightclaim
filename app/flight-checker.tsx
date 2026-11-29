@@ -6,6 +6,7 @@ import type { CircumstanceAssessment } from "../lib/circumstances.mts";
 import type { ClaimApiResponse } from "../lib/claim-api.mts";
 import { createClaimLetter } from "../lib/claim-letter.mts";
 import { AirportField } from "./airport-field";
+import { ClaimPackagePreview } from "./claim-package";
 import { DisruptionFields, Field, fieldClass, readAnswers } from "./disruption-fields";
 
 type Booking = Record<keyof BookingDetails, string>;
@@ -68,7 +69,7 @@ async function send(body: object): Promise<ClaimApiResponse> {
   return await response.json() as ClaimApiResponse;
 }
 
-export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean }) {
+export default function FlightChecker({ aiAvailable, packagePreview }: { aiAvailable: boolean; packagePreview: boolean }) {
   const [step, setStep] = useState(1);
   const [busy, setBusy] = useState(false);
   const [booking, setBooking] = useState<Booking>(blankBooking);
@@ -260,6 +261,9 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
             {result.baseAmountEur !== result.estimatedAmountEur && ` The airline may reduce the €${result.baseAmountEur} amount based on arrival time.`}</p>
         </div>
         {missingLetterFields && <p className="text-sm text-slate-700">Add the {labels(missingLetterFields)} to create a letter.</p>}
+        {packagePreview && letter && assessment?.claim && <ClaimPackagePreview details={{
+          claim: assessment.claim, letter, estimatedAmountEur: result.estimatedAmountEur, example: sampleMode,
+        }} />}
       </> : result.status === "needs_information" ? <p className="text-slate-700">Please provide the {labels(result.fields)} to complete the check.</p>
         : <div className="rounded-xl bg-slate-100 p-5">
           <p className="font-semibold">{result.status === "ineligible" ? "Unlikely to qualify under the rules checked" : "This case needs a closer look"}</p>

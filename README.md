@@ -38,3 +38,9 @@ Test changes on a development preview before merging to `main`. Use **Try a samp
 - [ ] Complete the Stripe sandbox flow for the proposed €9 package. Test success, cancellation, retry and server-side payment verification. The eligibility check stays free.
 - [ ] Verify checkout and claim package delivery on the selected host in test mode. Enable live payments only after the project owner approves.
 - [ ] Review live AI separately if it is still wanted. The existing browser autofill works without an AI provider.
+
+## Claim package preview
+
+On a Vercel preview or in local development, choose **Try a sample**, then **Check compensation** and **Download claim package**. Open the HTML file in a browser to view it offline. Its print layout separates the evidence and submission guide from the personalized claim and follow-up letters. Choose **Save as PDF** from the browser’s print menu to keep a PDF copy.
+
+The preview exercises the document generation without payments. The paid flow still needs to authorize package delivery after confirming that the payment matches the claim.
