@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseAirportCsv } from "../lib/airports.mts";
 import { handleClaimRequest } from "../lib/claim-api.mts";
+import { createClaimLetter } from "../lib/claim-letter.mts";
 
 const airports = parseAirportCsv(readFileSync(new URL("../data/airports.csv", import.meta.url), "utf8"), { includeSearchDetails: true });
 const contact = { passengerName: "Alex Example", airline: "Example Air", flightNumber: "EA412" };
@@ -53,6 +54,24 @@ test("keeps the manual flow available without a model and rejects malformed clai
   });
   assert.equal(failure.status, 502);
   assert.doesNotMatch(JSON.stringify(failure), /internal provider details/);
+});
+
+test("assesses a flight without letter details so the browser can generate the same draft", async () => {
+  const services = { airports: () => airports };
+  const result = await handleClaimRequest({ action: "assess", claim }, services);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.stage, "assessment");
+  assert.equal(result.body.result.status, "potentially_eligible");
+  assert.ok(result.body.claim);
+  assert.equal(result.body.letter, undefined);
+  assert.equal(result.body.missingLetterFields, undefined);
+
+  const serverDraft = await handleClaimRequest({ action: "assess", claim, contact }, services);
+  assert.equal(serverDraft.body.stage, "assessment");
+  assert.ok(serverDraft.body.letter);
+  assert.deepEqual(createClaimLetter(result.body.claim, result.body.result, contact), { letter: serverDraft.body.letter });
+  assert.deepEqual(createClaimLetter(result.body.claim, result.body.result, { ...contact, passengerName: "" }),
+    { missingFields: ["passengerName"] });
 });
 
 test("searches the included airports by city, name, or code without an AI service", async () => {

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { bookingFields, extractBookingLocally, maxBookingLength, type BookingDetails, type BookingExtraction } from "../lib/booking.mts";
 import type { CircumstanceAssessment } from "../lib/circumstances.mts";
 import type { ClaimApiResponse } from "../lib/claim-api.mts";
+import { createClaimLetter } from "../lib/claim-letter.mts";
 import { AirportField } from "./airport-field";
 import { DisruptionFields, Field, fieldClass, readAnswers } from "./disruption-fields";
 
@@ -19,7 +20,7 @@ const bookingHelp: Record<keyof Booking, ReactNode> = {
   departureDate: "Use the original date listed for departure in your booking, even if the flight left on a different day.",
   flightNumber: "Look for Flight on your booking or boarding pass. Use the airline letters or digits followed by the flight number, such as FB412.",
   airline: "Look for Operated by on your booking or boarding pass. Use the airline shown there if another airline sold you the ticket.",
-  passengerName: "Enter the passenger’s full name as it appears on the booking. It will be used in the draft letter.",
+  passengerName: "Enter the passenger’s full name as it appears on the booking. The name stays in this tab when you check compensation.",
 };
 const fieldNames: Record<string, string> = {
   departureIata: "departure airport", destinationIata: "final airport", departureDate: "flight date",
@@ -143,13 +144,13 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
       goTo(2);
       return;
     }
-    const { departureIata, destinationIata, departureDate, ...contact } = booking;
-    void sendAction({ action: "assess", contact,
+    const { departureIata, destinationIata, departureDate } = booking;
+    void sendAction({ action: "assess",
       claim: { departureIata, destinationIata, departureDate, ...readAnswers(answers) } });
   }
 
   function checkAnother() {
-    setBooking({ ...blankBooking, passengerName: sampleMode ? "" : booking.passengerName });
+    setBooking(blankBooking);
     setSampleMode(false);
     setAnswers({});
     setAssessment(undefined);
@@ -179,7 +180,9 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
   }
 
   const result = assessment?.result;
-  const letter = assessment?.letter;
+  const draft = step === 3 && assessment?.claim ? createClaimLetter(assessment.claim, assessment.result, booking) : null;
+  const letter = draft && "letter" in draft ? draft.letter : undefined;
+  const missingLetterFields = draft && "missingFields" in draft ? draft.missingFields : undefined;
 
   return <section aria-labelledby="current-step" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
     <ol aria-label="Progress" className="mb-7 flex flex-wrap gap-x-4 gap-y-2 border-b border-slate-200 pb-4 text-sm">
@@ -197,7 +200,7 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
           <details className="rounded-lg border border-slate-200 px-4 py-3">
             <summary className="cursor-pointer font-medium">Fill from a booking email</summary>
             <div className="mt-3 grid gap-3">
-              <p className="text-sm text-slate-600">Paste the section for one journey and one passenger. FlightClaim looks for common flight details in your browser. Review the details before continuing.</p>
+              <p className="text-sm text-slate-600">Paste the section for one journey and one passenger. When you choose Fill flight details, the excerpt stays in this tab. Review the filled details before continuing.</p>
               <Field label="Booking excerpt">
                 {(controlProps) => <textarea {...controlProps} className={fieldClass} rows={5} maxLength={maxBookingLength}
                   value={email} onChange={(event) => setEmail(event.target.value)} />}
@@ -226,6 +229,7 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
         </>}
         {step === 2 && <>
           <DisruptionFields values={answers} setValue={(name, value) => setAnswers((current) => ({ ...current, [name]: value }))} />
+          <p className="text-sm text-slate-600">The compensation check sends your route, departure date and disruption answers to calculate an estimate. The details used only for the letter stay in this tab.</p>
           {aiAvailable && answers.kind !== "denied_boarding" && <details className="rounded-lg border border-slate-200 px-4 py-3">
             <summary className="cursor-pointer font-medium">Get help interpreting the airline’s explanation</summary>
             <div className="mt-3 grid gap-3">
@@ -255,7 +259,7 @@ export default function FlightChecker({ aiAvailable }: { aiAvailable: boolean })
           <p className="mt-2 text-sm text-slate-700">The facts you entered may qualify. The route is about {Math.round(result.distanceKm).toLocaleString("en-GB")} km.
             {result.baseAmountEur !== result.estimatedAmountEur && ` The airline may reduce the €${result.baseAmountEur} amount based on arrival time.`}</p>
         </div>
-        {assessment.missingLetterFields && <p className="text-sm text-slate-700">Add the {labels(assessment.missingLetterFields)} to create a letter.</p>}
+        {missingLetterFields && <p className="text-sm text-slate-700">Add the {labels(missingLetterFields)} to create a letter.</p>}
       </> : result.status === "needs_information" ? <p className="text-slate-700">Please provide the {labels(result.fields)} to complete the check.</p>
         : <div className="rounded-xl bg-slate-100 p-5">
           <p className="font-semibold">{result.status === "ineligible" ? "Unlikely to qualify under the rules checked" : "This case needs a closer look"}</p>
